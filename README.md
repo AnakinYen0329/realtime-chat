@@ -91,7 +91,7 @@ STOMP（連 `/ws`，CONNECT 帶 `Authorization: Bearer <JWT>`）：
 ## 測試
 
 ```bash
-mvn test              # 後端 33 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
+mvn test              # 後端 34 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
 cd frontend && npm test && npm run build
 ```
 
@@ -102,12 +102,14 @@ cd frontend && npm test && npm run build
 | Java 21 / Spring Boot 3.5 | 後端主體 |
 | Spring WebSocket + STOMP | 即時訊息、打字中、已讀事件 |
 | Spring Security + JWT（jjwt） | REST 與 WebSocket CONNECT 驗證 |
-| Spring Data JPA / PostgreSQL | 使用者、聊天室、訊息持久化 |
+| Spring Data JPA / PostgreSQL + Flyway | 使用者、聊天室、訊息持久化；schema migration（validate） |
 | Redis（Spring Data Redis） | 線上狀態、Pub/Sub 跨實例廣播 |
 | React / TypeScript / Vite | 前端（@stomp/stompjs） |
 | Docker Compose / GitHub Actions | 一鍵重現與 CI（測試 + 全棧 smoke） |
 
 ## 更新紀錄
+
+- Flyway migration：schema 改由 `db/migration` V1（全表）+ V2（補新欄位，冪等）管理，Hibernate `ddl-auto: validate` 只驗證不改表；既有資料庫以 baseline-on-migrate 標記 V1 後套用 V2+，新資料庫從 V1 建起。測試以隨機 H2 資料庫跑同一套 migration。
 
 - 陌生訊息匣：非好友私訊進請求匣（接受/拒絕/回覆自動接受/加好友自動接受），前端聊天/陌生訊息雙分頁。
 - 圖片檔案上傳：multipart 上傳、magic bytes+解碼驗證、像素上限、重新編碼去 EXIF/GPS、S3 相容物件儲存（R2/MinIO，compose 內建 MinIO 相容服務）、未設定時本機 `uploads/` 備援、前端相簿選檔。
@@ -118,7 +120,7 @@ cd frontend && npm test && npm run build
 - 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
 - 限流是單實例記憶體版；多實例部署應改 Redis 計數。
 - JWT 存 localStorage（XSS 風險已知，正式產品應改 httpOnly cookie + refresh token）。
-- 資料庫 schema 以 JPA `ddl-auto: update` 管理，未上 Flyway migration。
+- 資料庫 schema 已上 Flyway（V1+V2）；既有 DB baseline 前提是欄位與 V1 相符，V2 只補已知新欄位，極舊/手改過的 schema 仍可能在 validate 時失敗、需人工對齊。
 - Redis Pub/Sub 廣播已設計為多實例可用，但未做多實例壓測；效能數字不宣稱未測的。
 - 線上狀態以連線/斷線事件為準，異常斷線可能短暫顯示線上（TTL 5 分鐘內修正）。
 

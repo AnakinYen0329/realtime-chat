@@ -9,8 +9,15 @@ spring:
     password: ${DATABASE_PASSWORD:chat}
   jpa:
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      # Schema is owned by Flyway migrations; Hibernate only validates it.
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     open-in-view: false
+  flyway:
+    enabled: true
+    # Databases created before Flyway (Hibernate ddl-auto:update) are baselined
+    # at V1 instead of re-running it; V2+ migrations still apply on top.
+    baseline-on-migrate: true
+    baseline-version: 1
   servlet:
     multipart:
       max-file-size: 10MB
