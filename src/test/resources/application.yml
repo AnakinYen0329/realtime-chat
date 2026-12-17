@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:chat;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+  data:
+    redis:
+      host: localhost
+      port: 6399
+      timeout: 300ms
+app:
+  jwt:
+    secret: test-secret-test-secret-test-secret-32bytes
+    expiration-minutes: 60
+  cors:
+    allowed-origins: http://localhost:5174
+  demo-seed:
+    enabled: false

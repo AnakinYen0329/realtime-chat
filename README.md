@@ -1,0 +1,121 @@
+# 即時聊天協作平台
+
+Java 21 / Spring Boot 即時聊天：WebSocket + STOMP 即時訊息、Redis 線上狀態與跨實例廣播、PostgreSQL 訊息持久化。React / TypeScript 前端，Docker Compose 一鍵重現。
+
+## 功能
+
+- 註冊 / 登入（JWT，密碼 BCrypt；登入可用帳號或 Email）
+- 好友邀請 / 接受 / 解除、封鎖（封鎖後雙方不能再私聊）、搜尋使用者（帳號或顯示名稱）
+- 一對一聊天室（同一對人自動重用同一間）與群組：加成員、改名、移除成員、離開（建立者離開自動移交）
+- 即時訊息（STOMP）、打字中、線上狀態（多分頁 session 計數 + Redis TTL 心跳刷新）、已讀回執
+- 訊息編輯 / 軟刪除、圖片訊息（https 網址）、引用回覆、訊息反應（每人一則、可切換/取代）、`clientMessageId` 冪等防重送
+- 歷史訊息 cursor 分頁（`beforeId` 往前翻，不用 offset）
+- 斷線自動重連（指數退避）+ 重連後補抓歷史與待送佇列
+- 限流（登入/註冊/送訊息）、統一錯誤格式、Swagger API 文件、Actuator health
+
+## 架構
+
+```mermaid
+flowchart LR
+  FE[React 前端] -->|REST /api| BE[Spring Boot 後端]
+  FE <-->|WebSocket STOMP /ws| BE
+  BE --> PG[(PostgreSQL<br/>使用者/聊天室/訊息)]
+  BE --> R[(Redis<br/>線上狀態 + Pub/Sub 廣播)]
+  BE -.->|多實例時經 Redis 轉發| BE2[其他後端實例]
+```
+
+設計重點：
+
+- **訊息先存 DB 再推播**：對方離線也不遺失，上線後靠歷史與未讀數補齊。
+- **WebSocket 握手驗 JWT**：瀏覽器無法在 upgrade 請求帶 header，改在 STOMP CONNECT frame 驗證，未登入直接拒絕。
+- **Redis Pub/Sub 跨實例廣播**：事件發到 Redis，每個實例轉發給自己連著的用戶；來源實例略過自己的回音避免重複。Redis 掛掉時降級為單機直送，聊天不中斷。
+- **線上狀態放 Redis（TTL）**：多實例共享同一份 presence；Redis 不可用時降級為本機記憶體。
+- **未讀數用 lastReadMessageId 計算**，不逐則訊息寫已讀紀錄。
+- **權限**：非聊天室成員讀寫訊息一律 403，STOMP `SUBSCRIBE` 房間主題也驗成員身分，不能偷聽別人的房間；一對一聊天室以 `directKey` 唯一鍵防重複建房。
+- **冪等送訊息**：前端每則訊息帶 `clientMessageId`，斷線重送回同一則，不會重複。
+- **限流**：登入/註冊依 IP、送訊息依使用者做滑動視窗限流（單實例記憶體版，多實例應移至 Redis）。
+
+## 快速開始（Docker）
+
+前置：Docker（含 Compose）。
+
+```bash
+cp .env.example .env   # 改 JWT_SECRET（至少 32 bytes）
+docker compose up --build
+```
+
+開啟 http://localhost:5174 ，示範帳號 `demo / demo1234`（另有 `alice / alice1234`、`bob / bob1234`）。開兩個瀏覽器視窗用不同帳號登入即可互傳訊息。
+
+停止並清除資料：`docker compose down -v`
+
+## 本機開發
+
+```bash
+# 後端（需 PostgreSQL + Redis，或用 compose 只起這兩個）
+docker compose up -d postgres redis
+JWT_SECRET=local-dev-secret-change-me-please-32bytes \
+DATABASE_URL=jdbc:postgresql://localhost:5433/chat \
+REDIS_PORT=6380 DEMO_SEED_ENABLED=true mvn spring-boot:run   # :8084
+
+# 前端
+cd frontend && npm install && npm run dev                    # :5174
+```
+
+API 文件：http://localhost:8084/swagger-ui.html
+
+## API 摘要
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/api/auth/register`、`/api/auth/login` | 註冊 / 登入，回 JWT |
+| GET | `/api/me`、`/api/users?q=` | 自己 / 搜尋使用者（附線上狀態，最多 50 筆） |
+| GET/POST/DELETE | `/api/friends`、`/api/friends/requests`、`/api/friends/{id}` | 好友邀請 / 接受 / 解除 |
+| GET/POST/DELETE | `/api/blocks`、`/api/blocks/{userId}` | 封鎖名單 / 封鎖 / 解除 |
+| GET | `/api/rooms` | 我的聊天室（最後訊息 + 未讀數） |
+| POST | `/api/rooms/direct`、`/api/rooms/group` | 開一對一 / 建群組 |
+| POST/DELETE | `/api/rooms/{id}/members`、`/api/rooms/{id}/members/{userId}` | 加成員 / 移除成員（建立者） |
+| PATCH/POST | `/api/rooms/{id}`、`/api/rooms/{id}/leave` | 群組改名（建立者）/ 離開群組 |
+| GET | `/api/rooms/{id}/messages?beforeId=&size=` | 歷史訊息（cursor 分頁） |
+| POST | `/api/rooms/{id}/messages` | 送訊息（REST 版；`type=IMAGE` + `imageUrl` 為圖片訊息） |
+| PATCH/DELETE | `/api/rooms/{id}/messages/{messageId}` | 編輯 / 刪除自己的訊息 |
+| POST | `/api/rooms/{id}/messages/{messageId}/reactions` | 切換訊息反應（送訊息帶 `replyToId` 為引用回覆） |
+| POST | `/api/rooms/{id}/read` | 標記已讀 |
+
+STOMP（連 `/ws`，CONNECT 帶 `Authorization: Bearer <JWT>`）：
+
+- 送：`/app/rooms/{id}/send`、`/app/rooms/{id}/typing`、`/app/rooms/{id}/read`
+- 訂閱：`/topic/rooms/{id}`（訊息，含編輯/刪除事件）、`/topic/rooms/{id}/typing`、`/topic/rooms/{id}/read`、`/topic/rooms/{id}/room`、`/topic/presence`（房間主題需成員身分）
+
+## 測試
+
+```bash
+mvn test              # 後端 30 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
+cd frontend && npm test && npm run build
+```
+
+## 技術對照
+
+| 技術 | 用途 |
+|---|---|
+| Java 21 / Spring Boot 3.5 | 後端主體 |
+| Spring WebSocket + STOMP | 即時訊息、打字中、已讀事件 |
+| Spring Security + JWT（jjwt） | REST 與 WebSocket CONNECT 驗證 |
+| Spring Data JPA / PostgreSQL | 使用者、聊天室、訊息持久化 |
+| Redis（Spring Data Redis） | 線上狀態、Pub/Sub 跨實例廣播 |
+| React / TypeScript / Vite | 前端（@stomp/stompjs） |
+| Docker Compose / GitHub Actions | 一鍵重現與 CI（測試 + 全棧 smoke） |
+
+## 誠實限制
+
+- 尚未正式部署；本機 Docker Compose 可完整重現。
+- 沒有端到端加密、語音/視訊、推播通知。圖片訊息只支援貼 https 網址：評估過檔案上傳需物件儲存與圖片驗證（比照捷運拍照地圖的 R2 做法），本作品先不做，伺服器不抓取圖片網址、無 SSRF 面，但外連圖片有隱私/失效風險。
+- 好友關係不強制：沒加好友也能私聊（封鎖才會擋）；正式產品通常會加好友門檻或陌生訊息匣。
+- 限流是單實例記憶體版；多實例部署應改 Redis 計數。
+- JWT 存 localStorage（XSS 風險已知，正式產品應改 httpOnly cookie + refresh token）。
+- 資料庫 schema 以 JPA `ddl-auto: update` 管理，未上 Flyway migration。
+- Redis Pub/Sub 廣播已設計為多實例可用，但未做多實例壓測；效能數字不宣稱未測的。
+- 線上狀態以連線/斷線事件為準，異常斷線可能短暫顯示線上（TTL 5 分鐘內修正）。
+
+## 作者
+
+顏聖峰 — https://github.com/AnakinYen0329
