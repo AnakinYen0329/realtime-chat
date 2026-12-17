@@ -19,20 +19,27 @@ export interface MessagePage { messages: Message[]; nextBeforeId: number | null;
 export interface Friend { friendshipId: number; user: User; status: string; direction: string }
 export interface Friends { friends: Friend[]; incoming: Friend[]; outgoing: Friend[] }
 
-const TOKEN_KEY = 'chat-token'
-export const getToken = () => localStorage.getItem(TOKEN_KEY)
-export const setToken = (t: string | null) =>
-  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)
+// Auth lives in httpOnly cookies (access + rotating refresh); JS never sees
+// or stores a token. On 401 we refresh once (rotation) and retry the request.
+let refreshing: Promise<boolean> | null = null
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
+    .then(r => r.ok)
+    .catch(() => false)
+    .finally(() => { refreshing = null })
+  return refreshing
+}
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const res = await fetch(path, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
-      ...init.headers,
-    },
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...init.headers },
   })
+  if (res.status === 401 && retry && !path.startsWith('/api/auth/')
+      && await refreshSession()) {
+    return request<T>(path, init, false)
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null)
     throw new Error(body?.message ?? `請求失敗（${res.status}）`)
@@ -43,13 +50,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   register: (username: string, email: string, password: string) =>
-    request<{ token: string; user: User }>('/api/auth/register', {
+    request<{ user: User }>('/api/auth/register', {
       method: 'POST', body: JSON.stringify({ username, email, password }),
     }),
   login: (username: string, password: string) =>
-    request<{ token: string; user: User }>('/api/auth/login', {
+    request<{ user: User }>('/api/auth/login', {
       method: 'POST', body: JSON.stringify({ username, password }),
     }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   me: () => request<User>('/api/me'),
   users: (q = '') => request<User[]>(`/api/users?q=${encodeURIComponent(q)}`),
   friends: () => request<Friends>('/api/friends'),
@@ -93,8 +101,7 @@ export const api = {
     form.append('clientMessageId', clientMessageId)
     if (replyToId) form.append('replyToId', String(replyToId))
     const res = await fetch(`/api/rooms/${roomId}/messages/image`, {
-      method: 'POST', body: form,
-      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+      method: 'POST', body: form, credentials: 'include',
     })
     if (!res.ok) {
       const body = await res.json().catch(() => null)

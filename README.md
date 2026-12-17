@@ -4,7 +4,7 @@ Java 21 / Spring Boot 即時聊天：WebSocket + STOMP 即時訊息、Redis 線�
 
 ## 功能
 
-- 註冊 / 登入（JWT，密碼 BCrypt；登入可用帳號或 Email）
+- 註冊 / 登入（密碼 BCrypt；登入可用帳號或 Email）：短效 access JWT（15 分鐘）+ refresh token 都放 httpOnly cookie（SameSite=Lax），refresh rotation + 重用偵測（舊 token 被重用即撤銷整個 family）、DB 只存 SHA-256 hash、登出撤銷；Bearer header 保留給 API client 相容，前端不存 token
 - 好友邀請 / 接受 / 解除、封鎖（封鎖後雙方不能再私聊）、搜尋使用者（帳號或顯示名稱）
 - 陌生訊息匣：非好友私訊先進訊息請求匣，接受/回覆/加好友自動移入聊天列表，拒絕後對方不能再傳
 - 一對一聊天室（同一對人自動重用同一間）與群組：加成員、改名、移除成員、離開（建立者離開自動移交）
@@ -28,7 +28,7 @@ flowchart LR
 設計重點：
 
 - **訊息先存 DB 再推播**：對方離線也不遺失，上線後靠歷史與未讀數補齊。
-- **WebSocket 握手驗 JWT**：瀏覽器無法在 upgrade 請求帶 header，改在 STOMP CONNECT frame 驗證，未登入直接拒絕。
+- **WebSocket 握手驗 JWT**：httpOnly access cookie 隨 upgrade 送達、握手時擷取，STOMP CONNECT frame 驗證（非瀏覽器 client 也可帶 Bearer header）；前端重連前先 refresh，未登入直接拒絕。
 - **Redis Pub/Sub 跨實例廣播**：事件發到 Redis，每個實例轉發給自己連著的用戶；來源實例略過自己的回音避免重複。Redis 掛掉時降級為單機直送，聊天不中斷。
 - **線上狀態放 Redis（TTL）**：多實例共享同一份 presence；Redis 不可用時降級為本機記憶體。
 - **未讀數用 lastReadMessageId 計算**，不逐則訊息寫已讀紀錄。
@@ -68,7 +68,8 @@ API 文件：http://localhost:8084/swagger-ui.html
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| POST | `/api/auth/register`、`/api/auth/login` | 註冊 / 登入，回 JWT |
+| POST | `/api/auth/register`、`/api/auth/login` | 註冊 / 登入，設 httpOnly access+refresh cookie（body token 供 API 相容） |
+| POST | `/api/auth/refresh`、`/api/auth/logout` | refresh rotation（重用撤銷 family）/ 登出撤銷並清 cookie |
 | GET | `/api/me`、`/api/users?q=` | 自己 / 搜尋使用者（附線上狀態，最多 50 筆） |
 | GET/POST/DELETE | `/api/friends`、`/api/friends/requests`、`/api/friends/{id}` | 好友邀請 / 接受 / 解除 |
 | GET/POST/DELETE | `/api/blocks`、`/api/blocks/{userId}` | 封鎖名單 / 封鎖 / 解除 |
@@ -83,7 +84,7 @@ API 文件：http://localhost:8084/swagger-ui.html
 | POST | `/api/rooms/{id}/messages/{messageId}/reactions` | 切換訊息反應（送訊息帶 `replyToId` 為引用回覆） |
 | POST | `/api/rooms/{id}/read` | 標記已讀 |
 
-STOMP（連 `/ws`，CONNECT 帶 `Authorization: Bearer <JWT>`）：
+STOMP（連 `/ws`，access cookie 隨握手送達；或 CONNECT 帶 `Authorization: Bearer <JWT>`）：
 
 - 送：`/app/rooms/{id}/send`、`/app/rooms/{id}/typing`、`/app/rooms/{id}/read`
 - 訂閱：`/topic/rooms/{id}`（訊息，含編輯/刪除事件）、`/topic/rooms/{id}/typing`、`/topic/rooms/{id}/read`、`/topic/rooms/{id}/room`、`/topic/presence`（房間主題需成員身分）
@@ -91,7 +92,7 @@ STOMP（連 `/ws`，CONNECT 帶 `Authorization: Bearer <JWT>`）：
 ## 測試
 
 ```bash
-mvn test              # 後端 34 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
+mvn test              # 後端 37 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
 cd frontend && npm test && npm run build
 ```
 
@@ -101,13 +102,15 @@ cd frontend && npm test && npm run build
 |---|---|
 | Java 21 / Spring Boot 3.5 | 後端主體 |
 | Spring WebSocket + STOMP | 即時訊息、打字中、已讀事件 |
-| Spring Security + JWT（jjwt） | REST 與 WebSocket CONNECT 驗證 |
+| Spring Security + JWT（jjwt）+ httpOnly cookie | REST 與 WebSocket CONNECT 驗證、refresh rotation |
 | Spring Data JPA / PostgreSQL + Flyway | 使用者、聊天室、訊息持久化；schema migration（validate） |
 | Redis（Spring Data Redis） | 線上狀態、Pub/Sub 跨實例廣播 |
 | React / TypeScript / Vite | 前端（@stomp/stompjs） |
 | Docker Compose / GitHub Actions | 一鍵重現與 CI（測試 + 全棧 smoke） |
 
 ## 更新紀錄
+
+- httpOnly cookie + refresh：access JWT 改短效（15 分鐘）httpOnly cookie，refresh token rotation（hash 存 DB、V3 migration）、重用偵測撤銷 family、登出撤銷；前端移除 localStorage token、401 自動 refresh 重試、WS 靠握手 cookie（重連前 refresh）；CORS credentials。
 
 - Flyway migration：schema 改由 `db/migration` V1（全表）+ V2（補新欄位，冪等）管理，Hibernate `ddl-auto: validate` 只驗證不改表；既有資料庫以 baseline-on-migrate 標記 V1 後套用 V2+，新資料庫從 V1 建起。測試以隨機 H2 資料庫跑同一套 migration。
 
@@ -119,7 +122,7 @@ cd frontend && npm test && npm run build
 - 尚未正式部署；本機 Docker Compose 可完整重現。
 - 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
 - 限流是單實例記憶體版；多實例部署應改 Redis 計數。
-- JWT 存 localStorage（XSS 風險已知，正式產品應改 httpOnly cookie + refresh token）。
+- 認證已改 httpOnly cookie + refresh rotation；cookie `Secure` 預設關（本機 http），正式 HTTPS 部署須設 `COOKIE_SECURE=true`。CSRF 靠 SameSite=Lax，未加 CSRF token；access token 在到期前無法即時撤銷（15 分鐘窗），登出撤銷的是 refresh。
 - 資料庫 schema 已上 Flyway（V1+V2）；既有 DB baseline 前提是欄位與 V1 相符，V2 只補已知新欄位，極舊/手改過的 schema 仍可能在 validate 時失敗、需人工對齊。
 - Redis Pub/Sub 廣播已設計為多實例可用，但未做多實例壓測；效能數字不宣稱未測的。
 - 線上狀態以連線/斷線事件為準，異常斷線可能短暫顯示線上（TTL 5 分鐘內修正）。

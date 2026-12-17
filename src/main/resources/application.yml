@@ -31,7 +31,11 @@ app:
   jwt:
     # Required in production: set JWT_SECRET (>= 32 bytes). Dev default only for local runs.
     secret: ${JWT_SECRET:dev-only-secret-change-me-please-32bytes!!}
-    expiration-minutes: ${JWT_EXPIRATION_MINUTES:720}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
+  auth:
+    refresh-days: ${REFRESH_TOKEN_DAYS:14}
+    # Set true behind HTTPS in production; false only for local http dev.
+    cookie-secure: ${COOKIE_SECURE:false}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5174}
   rate-limit:

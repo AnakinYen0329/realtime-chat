@@ -17,7 +17,7 @@ class FlywayMigrationTest {
     @Test
     void migrationsAppliedAndInboxColumnExists() {
         var applied = flyway.info().applied();
-        assertThat(applied).extracting(i -> i.getVersion().getVersion()).contains("1", "2");
+        assertThat(applied).extracting(i -> i.getVersion().getVersion()).contains("1", "2", "3");
         Integer inbox = jdbc.queryForObject(
                 "select count(*) from information_schema.columns "
                         + "where lower(table_name)='room_members' and lower(column_name)='inbox_status'",

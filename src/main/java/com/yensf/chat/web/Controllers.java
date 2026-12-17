@@ -7,7 +7,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,22 +21,52 @@ public final class Controllers {
 
     @RestController
     @RequestMapping("/api/auth")
-    @Tag(name = "Auth", description = "註冊 / 登入（JWT）")
+    @Tag(name = "Auth", description = "註冊 / 登入（httpOnly cookie + refresh rotation，Bearer 相容）")
     public static class AuthController {
         private final AuthService auth;
-        public AuthController(AuthService auth) { this.auth = auth; }
+        private final com.yensf.chat.security.AuthCookies cookies;
+        public AuthController(AuthService auth, com.yensf.chat.security.AuthCookies cookies) {
+            this.auth = auth; this.cookies = cookies;
+        }
 
         @PostMapping("/register")
-        @ResponseStatus(HttpStatus.CREATED)
-        @Operation(summary = "註冊")
-        public AuthResponse register(@Valid @RequestBody RegisterRequest req, HttpServletRequest http) {
-            return auth.register(req, http.getRemoteAddr());
+        @Operation(summary = "註冊（設 httpOnly access/refresh cookie；body token 供 API client 相容）")
+        public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req,
+                                                     HttpServletRequest http) {
+            return withCookies(auth.register(req, http.getRemoteAddr()), HttpStatus.CREATED);
         }
 
         @PostMapping("/login")
-        @Operation(summary = "登入（帳號或 Email）")
-        public AuthResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest http) {
-            return auth.login(req, http.getRemoteAddr());
+        @Operation(summary = "登入（帳號或 Email，設 httpOnly cookie）")
+        public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req,
+                                                  HttpServletRequest http) {
+            return withCookies(auth.login(req, http.getRemoteAddr()), HttpStatus.OK);
+        }
+
+        @PostMapping("/refresh")
+        @Operation(summary = "Refresh token rotation（舊 token 立即失效，重用會撤銷整個 family）")
+        public ResponseEntity<AuthResponse> refresh(HttpServletRequest http) {
+            return withCookies(auth.refresh(
+                    com.yensf.chat.security.AuthCookies.read(http,
+                            com.yensf.chat.security.AuthCookies.REFRESH)), HttpStatus.OK);
+        }
+
+        @PostMapping("/logout")
+        @Operation(summary = "登出（撤銷 refresh token 並清除 cookie）")
+        public ResponseEntity<Void> logout(HttpServletRequest http) {
+            auth.logout(com.yensf.chat.security.AuthCookies.read(http,
+                    com.yensf.chat.security.AuthCookies.REFRESH));
+            return ResponseEntity.noContent()
+                    .header(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString())
+                    .header(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString())
+                    .build();
+        }
+
+        private ResponseEntity<AuthResponse> withCookies(AuthService.AuthResult r, HttpStatus status) {
+            return ResponseEntity.status(status)
+                    .header(HttpHeaders.SET_COOKIE, cookies.access(r.body().token()).toString())
+                    .header(HttpHeaders.SET_COOKIE, cookies.refresh(r.refreshToken()).toString())
+                    .body(r.body());
         }
     }
 

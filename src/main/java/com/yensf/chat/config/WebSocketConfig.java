@@ -61,7 +61,34 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws").setAllowedOriginPatterns(allowedOrigins);
+        registry.addEndpoint("/ws").setAllowedOriginPatterns(allowedOrigins)
+                .addInterceptors(new org.springframework.web.socket.server.HandshakeInterceptor() {
+                    @Override
+                    public boolean beforeHandshake(
+                            org.springframework.http.server.ServerHttpRequest request,
+                            org.springframework.http.server.ServerHttpResponse response,
+                            org.springframework.web.socket.WebSocketHandler wsHandler,
+                            java.util.Map<String, Object> attributes) {
+                        String cookie = request.getHeaders().getFirst(
+                                org.springframework.http.HttpHeaders.COOKIE);
+                        if (cookie != null) {
+                            for (String part : cookie.split(";")) {
+                                String[] kv = part.trim().split("=", 2);
+                                if (kv.length == 2 && kv[0].equals(
+                                        com.yensf.chat.security.AuthCookies.ACCESS)) {
+                                    attributes.put("accessToken", kv[1]);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    @Override
+                    public void afterHandshake(
+                            org.springframework.http.server.ServerHttpRequest request,
+                            org.springframework.http.server.ServerHttpResponse response,
+                            org.springframework.web.socket.WebSocketHandler wsHandler,
+                            Exception exception) {}
+                });
     }
 
     @Override
@@ -74,8 +101,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 if (accessor == null || accessor.getCommand() == null) return message;
                 if (StompCommand.CONNECT.equals(accessor.getCommand())) {
                     String header = accessor.getFirstNativeHeader("Authorization");
-                    Long userId = (header != null && header.startsWith("Bearer "))
-                            ? jwt.parseUserId(header.substring(7)) : null;
+                    String token = (header != null && header.startsWith("Bearer "))
+                            ? header.substring(7) : null;
+                    if (token == null && accessor.getSessionAttributes() != null
+                            && accessor.getSessionAttributes().get("accessToken") instanceof String c) {
+                        token = c;
+                    }
+                    Long userId = token != null ? jwt.parseUserId(token) : null;
                     if (userId == null) throw new IllegalArgumentException("未登入或 token 無效");
                     accessor.setUser(new UsernamePasswordAuthenticationToken(userId, null, List.of()));
                 } else if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {

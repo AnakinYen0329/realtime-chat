@@ -40,6 +40,7 @@ public class SecurityConfig {
         c.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).toList());
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         c.setAllowedHeaders(List.of("*"));
+        c.setAllowCredentials(true); // httpOnly cookie auth from the frontend origin
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", c);
         return source;
@@ -78,8 +79,12 @@ public class SecurityConfig {
         protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
                 throws ServletException, IOException {
             String header = req.getHeader("Authorization");
-            if (header != null && header.startsWith("Bearer ")) {
-                Long userId = jwt.parseUserId(header.substring(7));
+            String token = (header != null && header.startsWith("Bearer "))
+                    ? header.substring(7)
+                    : com.yensf.chat.security.AuthCookies.read(
+                            req, com.yensf.chat.security.AuthCookies.ACCESS);
+            if (token != null) {
+                Long userId = jwt.parseUserId(token);
                 if (userId != null) {
                     var auth = new UsernamePasswordAuthenticationToken(
                             userId, null, List.of(new SimpleGrantedAuthority("ROLE_USER")));

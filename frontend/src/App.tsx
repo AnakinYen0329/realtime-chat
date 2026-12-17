@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Client } from '@stomp/stompjs'
 import {
-  api, formatTime, getToken, isReadByOthers, mergeMessages, previewText, REACTION_EMOJIS, setToken,
+  api, formatTime, isReadByOthers, mergeMessages, previewText, REACTION_EMOJIS, refreshSession,
   type Friend, type Friends, type Message, type Room, type User,
 } from './api'
 
@@ -10,13 +10,14 @@ export default function App() {
   const [checking, setChecking] = useState(true)
 
   useEffect(() => {
-    if (!getToken()) { setChecking(false); return }
-    api.me().then(setMe).catch(() => setToken(null)).finally(() => setChecking(false))
+    // httpOnly cookie session: ask the server who we are (request() refreshes
+    // the access cookie via the rotating refresh token on 401).
+    api.me().then(setMe).catch(() => setMe(null)).finally(() => setChecking(false))
   }, [])
 
   if (checking) return <div className="center">載入中…</div>
   if (!me) return <AuthPage onAuth={setMe} />
-  return <ChatPage me={me} onLogout={() => { setToken(null); setMe(null) }} />
+  return <ChatPage me={me} onLogout={() => { api.logout().catch(() => {}).finally(() => setMe(null)) }} />
 }
 
 function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
@@ -33,7 +34,7 @@ function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
       const res = mode === 'login'
         ? await api.login(username, password)
         : await api.register(username, email, password)
-      setToken(res.token); onAuth(res.user)
+      onAuth(res.user)
     } catch (err) {
       setError(err instanceof Error ? err.message : '發生錯誤')
     } finally { setBusy(false) }
@@ -140,7 +141,9 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const client = new Client({
       brokerURL: `${proto}://${location.host}/ws`,
-      connectHeaders: { Authorization: `Bearer ${getToken()}` },
+      // No token in JS: the httpOnly access cookie rides the WS upgrade.
+      // Refresh first so a reconnect after access expiry still authenticates.
+      beforeConnect: async () => { await refreshSession() },
       reconnectDelay: 1000,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,

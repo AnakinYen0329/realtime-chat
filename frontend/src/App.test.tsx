@@ -4,18 +4,23 @@ import App from './App'
 import { formatTime, isReadByOthers, mergeMessages, previewText, type Member, type Message } from './api'
 
 describe('App', () => {
-  it('shows login form when not authenticated', () => {
-    localStorage.clear()
+  it('shows login form when not authenticated', async () => {
+    // No cookie session: /api/me and refresh both 401.
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 401, json: async () => ({ message: '請先登入' }),
+    })))
     render(<App />)
-    expect(screen.getByRole('heading', { name: '即時聊天' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '即時聊天' })).toBeInTheDocument()
     expect(screen.getByLabelText(/帳號/)).toBeInTheDocument()
     expect(screen.getByLabelText(/密碼/)).toBeInTheDocument()
   })
 
   it('switches to register form with email field', async () => {
-    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 401, json: async () => ({ message: '請先登入' }),
+    })))
     render(<App />)
-    screen.getAllByRole('button', { name: '註冊' })[0].click()
+    ;(await screen.findAllByRole('button', { name: '註冊' }))[0].click()
     expect(await screen.findByLabelText(/Email/)).toBeInTheDocument()
   })
 })
