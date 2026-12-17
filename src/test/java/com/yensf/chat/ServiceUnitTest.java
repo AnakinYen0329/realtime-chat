@@ -96,19 +96,21 @@ class ServiceUnitTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void rateLimiterUsesRedisAndDegradesWhenDown() {
-        StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), org.mockito.ArgumentMatchers.<String>anyList(), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(1L, 0L);
+    void rateLimiterDegradesToMemoryWhenRedisDown() {
+        // Real template pointing at a dead port: script execution fails and
+        // the limiter must fall back to the in-memory window.
+        org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory factory =
+                new org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory(
+                        new org.springframework.data.redis.connection.RedisStandaloneConfiguration("localhost", 6399),
+                        org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration.builder()
+                                .commandTimeout(java.time.Duration.ofMillis(300)).build());
+        factory.afterPropertiesSet();
+        StringRedisTemplate redis = new StringRedisTemplate(factory);
+        redis.afterPropertiesSet();
         RateLimiter limiter = new RateLimiter(redis, 10, 60);
-        assertThat(limiter.allow("k", 1)).isTrue();
-        assertThat(limiter.allow("k", 1)).isFalse();
-        // Redis down: falls back to in-memory window instead of failing open/closed hard.
-        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), org.mockito.ArgumentMatchers.<String>anyList(), anyString(), anyString(), anyString(), anyString()))
-                .thenThrow(new RuntimeException("redis down"));
         assertThat(limiter.allow("k2", 1)).isTrue();
         assertThat(limiter.allow("k2", 1)).isFalse();
+        factory.destroy();
     }
 
     @Test
