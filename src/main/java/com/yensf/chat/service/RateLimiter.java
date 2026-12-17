@@ -46,7 +46,7 @@ public class RateLimiter {
         this.messagePerMinute = messagePerMinute;
     }
 
-    RateLimiter(int authPerMinute, int messagePerMinute) {
+    public RateLimiter(int authPerMinute, int messagePerMinute) {
         this(null, authPerMinute, messagePerMinute);
     }
 
