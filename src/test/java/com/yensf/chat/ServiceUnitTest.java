@@ -99,13 +99,13 @@ class ServiceUnitTest {
     @SuppressWarnings("unchecked")
     void rateLimiterUsesRedisAndDegradesWhenDown() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(1L, 0L);
         RateLimiter limiter = new RateLimiter(redis, 10, 60);
         assertThat(limiter.allow("k", 1)).isTrue();
         assertThat(limiter.allow("k", 1)).isFalse();
         // Redis down: falls back to in-memory window instead of failing open/closed hard.
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new RuntimeException("redis down"));
         assertThat(limiter.allow("k2", 1)).isTrue();
         assertThat(limiter.allow("k2", 1)).isFalse();
