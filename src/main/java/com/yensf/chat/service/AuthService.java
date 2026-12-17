@@ -81,7 +81,9 @@ public class AuthService {
      * in the same family. Presenting an already-revoked token means it was
      * copied (reuse) — revoke the whole family so every session must re-login.
      */
-    @Transactional
+    // noRollbackFor: reuse/expired paths revoke tokens then throw 401;
+    // a rollback would undo the revocation.
+    @Transactional(noRollbackFor = ApiException.class)
     public AuthResult refresh(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) throw ApiException.unauthorized("請先登入");
         RefreshToken stored = refreshTokens.findByTokenHash(hash(rawToken))
