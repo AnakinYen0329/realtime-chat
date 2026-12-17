@@ -7,6 +7,8 @@ import java.time.Instant;
 @Table(name = "room_members", uniqueConstraints = @UniqueConstraint(columnNames = {"room_id", "user_id"}))
 public class RoomMember {
     public enum Role { OWNER, MEMBER }
+    /** DIRECT rooms: non-friend senders land in the recipient's message-request inbox. */
+    public enum InboxStatus { ACCEPTED, REQUEST, DECLINED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -22,6 +24,9 @@ public class RoomMember {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'MEMBER'")
     private Role role = Role.MEMBER;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'ACCEPTED'")
+    private InboxStatus inboxStatus = InboxStatus.ACCEPTED;
     @Column(nullable = false)
     private Instant joinedAt = Instant.now();
 
@@ -38,4 +43,6 @@ public class RoomMember {
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
     public Instant getJoinedAt() { return joinedAt; }
+    public InboxStatus getInboxStatus() { return inboxStatus; }
+    public void setInboxStatus(InboxStatus s) { this.inboxStatus = s; }
 }

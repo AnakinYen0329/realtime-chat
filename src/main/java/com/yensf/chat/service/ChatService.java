@@ -29,16 +29,18 @@ public class ChatService {
     private final RateLimiter rateLimiter;
     private final ReactionRepository reactions;
     private final ImageStorageService imageStorage;
+    private final FriendshipRepository friendships;
     public static final Set<String> ALLOWED_REACTIONS = Set.of("👍", "❤️", "😂", "😮", "😢", "🔥");
 
     public ChatService(UserRepository users, RoomRepository rooms, MemberRepository members,
                        MessageRepository messages, BlockRepository blocks,
                        PresenceService presence, BroadcastService broadcast, RateLimiter rateLimiter,
-                       ReactionRepository reactions, ImageStorageService imageStorage) {
+                       ReactionRepository reactions, ImageStorageService imageStorage,
+                       FriendshipRepository friendships) {
         this.users = users; this.rooms = rooms; this.members = members;
         this.messages = messages; this.blocks = blocks;
         this.presence = presence; this.broadcast = broadcast; this.rateLimiter = rateLimiter;
-        this.reactions = reactions; this.imageStorage = imageStorage;
+        this.reactions = reactions; this.imageStorage = imageStorage; this.friendships = friendships;
     }
 
     // ---- rooms ----
@@ -64,12 +66,17 @@ public class ChatService {
         if (blocks.blockedEitherWay(me.getId(), otherId))
             throw ApiException.forbidden("無法與此使用者聊天");
         String key = Math.min(me.getId(), otherId) + ":" + Math.max(me.getId(), otherId);
+        boolean friends = areFriends(me.getId(), otherId);
         ChatRoom room = rooms.findByDirectKey(key).orElseGet(() -> {
             ChatRoom r = rooms.save(new ChatRoom(null, ChatRoom.Type.DIRECT, key, me));
             members.save(new RoomMember(r, me));
-            members.save(new RoomMember(r, other));
+            RoomMember theirs = new RoomMember(r, other);
+            // Non-friend direct chats start in the recipient's message-request inbox.
+            if (!friends) theirs.setInboxStatus(RoomMember.InboxStatus.REQUEST);
+            members.save(theirs);
             return r;
         });
+        if (friends) acceptInbox(room.getId(), me.getId()); // friendship auto-accepts
         return toDto(room, me);
     }
 
@@ -121,10 +128,42 @@ public class ChatService {
         broadcastRoom(roomId, "MEMBERS_CHANGED");
     }
 
+    public boolean areFriends(Long a, Long b) {
+        String key = Math.min(a, b) + ":" + Math.max(a, b);
+        return friendships.findByPairKey(key)
+                .map(f -> f.getStatus() == Friendship.Status.ACCEPTED).orElse(false);
+    }
+
+    /** Accept a message request: room moves from request inbox to main list. */
+    @Transactional
+    public RoomDto acceptRequest(AppUser me, Long roomId) {
+        ChatRoom room = requireMemberRoom(me, roomId);
+        acceptInbox(roomId, me.getId());
+        return toDto(room, me);
+    }
+
+    /** Decline a message request: hidden for me, sender can no longer message. */
+    @Transactional
+    public void declineRequest(AppUser me, Long roomId) {
+        requireMemberRoom(me, roomId);
+        members.findByRoomIdAndUserId(roomId, me.getId())
+                .ifPresent(m -> m.setInboxStatus(RoomMember.InboxStatus.DECLINED));
+    }
+
+    private void acceptInbox(Long roomId, Long userId) {
+        members.findByRoomIdAndUserId(roomId, userId).ifPresent(m -> {
+            if (m.getInboxStatus() == RoomMember.InboxStatus.REQUEST)
+                m.setInboxStatus(RoomMember.InboxStatus.ACCEPTED);
+        });
+    }
+
     @Transactional(readOnly = true)
     public List<RoomDto> myRooms(AppUser me) {
         List<RoomDto> out = new ArrayList<>();
-        for (RoomMember m : members.findByUserId(me.getId())) out.add(toDto(m.getRoom(), me));
+        for (RoomMember m : members.findByUserId(me.getId())) {
+            if (m.getInboxStatus() == RoomMember.InboxStatus.DECLINED) continue;
+            out.add(toDto(m.getRoom(), me));
+        }
         out.sort(Comparator.comparing(
                 (RoomDto r) -> r.lastMessage() == null ? r.createdAt() : r.lastMessage().createdAt()).reversed());
         return out;
@@ -147,9 +186,18 @@ public class ChatService {
         }
         if (room.getType() == ChatRoom.Type.DIRECT) {
             for (RoomMember m : members.findByRoomId(roomId)) {
-                if (!m.getUser().getId().equals(me.getId())
-                        && blocks.blockedEitherWay(me.getId(), m.getUser().getId()))
-                    throw ApiException.forbidden("無法與此使用者聊天");
+                if (m.getUser().getId().equals(me.getId())) {
+                    if (m.getInboxStatus() == RoomMember.InboxStatus.DECLINED)
+                        throw ApiException.forbidden("你已拒絕這個對話");
+                    // Replying to a message request accepts it.
+                    if (m.getInboxStatus() == RoomMember.InboxStatus.REQUEST)
+                        m.setInboxStatus(RoomMember.InboxStatus.ACCEPTED);
+                } else {
+                    if (blocks.blockedEitherWay(me.getId(), m.getUser().getId()))
+                        throw ApiException.forbidden("無法與此使用者聊天");
+                    if (m.getInboxStatus() == RoomMember.InboxStatus.DECLINED)
+                        throw ApiException.forbidden("對方已拒絕訊息請求");
+                }
             }
         }
         rateLimiter.checkMessage(me.getId());
@@ -393,7 +441,9 @@ public class ChatService {
                     .filter(u -> !u.id().equals(me.getId()))
                     .map(MemberDto::displayName).findFirst().orElse("聊天室");
         }
+        String inbox = members.findByRoomIdAndUserId(room.getId(), me.getId())
+                .map(m -> m.getInboxStatus().name()).orElse("ACCEPTED");
         return new RoomDto(room.getId(), displayName, room.getType().name(),
-                memberDtos, last, unread, room.getCreatedAt());
+                memberDtos, last, unread, room.getCreatedAt(), inbox);
     }
 }

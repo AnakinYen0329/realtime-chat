@@ -135,6 +135,19 @@ public final class Controllers {
             return chat.openDirect(auth.requireUser(userId), req.userId());
         }
 
+        @PostMapping("/rooms/{roomId}/accept-request")
+        @Operation(summary = "接受陌生訊息請求（移入主要聊天列表）")
+        public RoomDto acceptRequest(@AuthenticationPrincipal Long userId, @PathVariable Long roomId) {
+            return chat.acceptRequest(auth.requireUser(userId), roomId);
+        }
+
+        @PostMapping("/rooms/{roomId}/decline-request")
+        @ResponseStatus(HttpStatus.NO_CONTENT)
+        @Operation(summary = "拒絕陌生訊息請求（對方不能再傳）")
+        public void declineRequest(@AuthenticationPrincipal Long userId, @PathVariable Long roomId) {
+            chat.declineRequest(auth.requireUser(userId), roomId);
+        }
+
         @PostMapping("/rooms/{roomId}/members")
         @Operation(summary = "加成員進群組")
         public RoomDto addMember(@AuthenticationPrincipal Long userId, @PathVariable Long roomId,

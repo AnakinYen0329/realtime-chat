@@ -13,6 +13,7 @@ export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'
 export interface Room {
   id: number; name: string; type: 'DIRECT' | 'GROUP'; members: Member[]
   lastMessage: Message | null; unreadCount: number; createdAt: string
+  inboxStatus: 'ACCEPTED' | 'REQUEST' | 'DECLINED'
 }
 export interface MessagePage { messages: Message[]; nextBeforeId: number | null; hasMore: boolean }
 export interface Friend { friendshipId: number; user: User; status: string; direction: string }
@@ -60,6 +61,8 @@ export const api = {
   block: (userId: number) => request<void>(`/api/blocks/${userId}`, { method: 'POST' }),
   unblock: (userId: number) => request<void>(`/api/blocks/${userId}`, { method: 'DELETE' }),
   rooms: () => request<Room[]>('/api/rooms'),
+  acceptRequest: (roomId: number) => request<Room>(`/api/rooms/${roomId}/accept-request`, { method: 'POST' }),
+  declineRequest: (roomId: number) => request<void>(`/api/rooms/${roomId}/decline-request`, { method: 'POST' }),
   direct: (userId: number) =>
     request<Room>('/api/rooms/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
   group: (name: string, memberIds: number[]) =>

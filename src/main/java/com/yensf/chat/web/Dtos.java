@@ -86,7 +86,8 @@ public final class Dtos {
     }
 
     public record RoomDto(Long id, String name, String type, List<MemberDto> members,
-                          MessageDto lastMessage, long unreadCount, Instant createdAt) {}
+                          MessageDto lastMessage, long unreadCount, Instant createdAt,
+                          String inboxStatus) {}
 
     /** Cursor page: pass nextBeforeId as beforeId to load older messages. */
     public record MessagePage(List<MessageDto> messages, Long nextBeforeId, boolean hasMore) {}

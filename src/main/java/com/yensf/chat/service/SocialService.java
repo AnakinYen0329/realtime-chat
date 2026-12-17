@@ -17,11 +17,24 @@ public class SocialService {
     private final FriendshipRepository friendships;
     private final BlockRepository blocks;
     private final PresenceService presence;
+    private final RoomRepository rooms;
+    private final MemberRepository members;
 
     public SocialService(UserRepository users, FriendshipRepository friendships,
-                         BlockRepository blocks, PresenceService presence) {
+                         BlockRepository blocks, PresenceService presence,
+                         RoomRepository rooms, MemberRepository members) {
         this.users = users; this.friendships = friendships;
         this.blocks = blocks; this.presence = presence;
+        this.rooms = rooms; this.members = members;
+    }
+
+    /** Becoming friends moves any message-request direct room to the main inbox. */
+    private void acceptDirectInbox(Long a, Long b) {
+        rooms.findByDirectKey(pairKey(a, b)).ifPresent(room ->
+            members.findByRoomId(room.getId()).forEach(m -> {
+                if (m.getInboxStatus() == RoomMember.InboxStatus.REQUEST)
+                    m.setInboxStatus(RoomMember.InboxStatus.ACCEPTED);
+            }));
     }
 
     static String pairKey(Long a, Long b) {
@@ -60,6 +73,7 @@ public class SocialService {
                 throw ApiException.conflict("邀請已送出");
             // They already invited me: sending back counts as accepting.
             f.accept();
+            acceptDirectInbox(me.getId(), targetId);
             return dto(f, me);
         }
         return dto(friendships.save(new Friendship(me, target)), me);
@@ -69,6 +83,7 @@ public class SocialService {
     public FriendDto accept(AppUser me, Long friendshipId) {
         Friendship f = requireAddressee(me, friendshipId);
         f.accept();
+        acceptDirectInbox(f.getRequester().getId(), f.getAddressee().getId());
         return dto(f, me);
     }
 

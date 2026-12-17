@@ -101,6 +101,7 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
   const [pendingCount, setPendingCount] = useState(0)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [reactingId, setReactingId] = useState<number | null>(null)
+  const [inboxTab, setInboxTab] = useState<'main' | 'requests'>('main')
 
   const refreshRooms = useCallback(() => { api.rooms().then(setRooms).catch(() => {}) }, [])
   const refreshUsers = useCallback((q = '') => { api.users(q).then(setUsers).catch(() => {}) }, [])
@@ -356,8 +357,15 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
           <h2>聊天</h2>
           <button className="ghost" onClick={createGroup}>＋ 群組</button>
         </div>
+        <div className="tabs">
+          <button className={inboxTab === 'main' ? 'tab active' : 'tab'} onClick={() => setInboxTab('main')}>聊天</button>
+          <button className={inboxTab === 'requests' ? 'tab active' : 'tab'} onClick={() => setInboxTab('requests')}>
+            陌生訊息{rooms.filter(r => r.inboxStatus === 'REQUEST').length > 0 &&
+              ` (${rooms.filter(r => r.inboxStatus === 'REQUEST').length})`}
+          </button>
+        </div>
         <ul className="room-list">
-          {rooms.map(room => {
+          {rooms.filter(r => inboxTab === 'requests' ? r.inboxStatus === 'REQUEST' : r.inboxStatus !== 'REQUEST').map(room => {
             const other = room.members.find(m => m.id !== me.id)
             return (
               <li key={room.id}>
@@ -377,7 +385,8 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
               </li>
             )
           })}
-          {rooms.length === 0 && <li className="empty">還沒有聊天，從下方找人開始</li>}
+          {rooms.filter(r => inboxTab === 'requests' ? r.inboxStatus === 'REQUEST' : r.inboxStatus !== 'REQUEST').length === 0 &&
+            <li className="empty">{inboxTab === 'requests' ? '沒有陌生訊息' : '還沒有聊天，從下方找人開始'}</li>}
         </ul>
 
         <div className="section-head"><h2>{search ? '搜尋結果' : '使用者'}</h2></div>
@@ -544,6 +553,13 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
               ))}
               <div ref={bottomRef} />
             </div>
+            {active.inboxStatus === 'REQUEST' && (
+              <div className="reply-bar">
+                <span className="grow">陌生訊息請求：接受後移入聊天列表，拒絕後對方不能再傳。</span>
+                <button className="small primary" onClick={async () => { await api.acceptRequest(active.id); refreshRooms() }}>接受</button>
+                <button className="small ghost" onClick={async () => { await api.declineRequest(active.id); setActiveId(null); refreshRooms() }}>拒絕</button>
+              </div>
+            )}
             <div className="typing">
               {typingNames.length > 0 && `${typingNames.join('、')} 正在輸入…`}
               {!connected && '連線中斷，重新連線中…'}
