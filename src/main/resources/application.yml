@@ -11,6 +11,10 @@ spring:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
     open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -26,6 +30,13 @@ app:
   rate-limit:
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
     message-per-minute: ${RATE_LIMIT_MESSAGE_PER_MINUTE:60}
+  storage:
+    endpoint: ${MINIO_ENDPOINT:}
+    access-key: ${MINIO_ACCESS_KEY:}
+    secret-key: ${MINIO_SECRET_KEY:}
+    bucket: ${MINIO_BUCKET:chat-images}
+    public-url: ${MINIO_PUBLIC_URL:}
+    local-dir: ${UPLOADS_DIR:uploads}
   demo-seed:
     enabled: ${DEMO_SEED_ENABLED:false}
 management:

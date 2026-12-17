@@ -180,6 +180,19 @@ public final class Controllers {
             return chat.send(auth.requireUser(userId), roomId, req);
         }
 
+        @PostMapping(value = "/rooms/{roomId}/messages/image",
+                consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+        @ResponseStatus(HttpStatus.CREATED)
+        @Operation(summary = "上傳圖片訊息（檔案驗證後存物件儲存 R2/MinIO，未設定時存本機）")
+        public MessageDto sendImage(@AuthenticationPrincipal Long userId, @PathVariable Long roomId,
+                                    @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                    @RequestParam(required = false) String caption,
+                                    @RequestParam(required = false) String clientMessageId,
+                                    @RequestParam(required = false) Long replyToId) {
+            return chat.sendImageUpload(auth.requireUser(userId), roomId, file, caption,
+                    clientMessageId, replyToId);
+        }
+
         @PatchMapping("/rooms/{roomId}/messages/{messageId}")
         @Operation(summary = "編輯自己的訊息")
         public MessageDto edit(@AuthenticationPrincipal Long userId, @PathVariable Long roomId,

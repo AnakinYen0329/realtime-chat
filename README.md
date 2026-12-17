@@ -8,7 +8,7 @@ Java 21 / Spring Boot 即時聊天：WebSocket + STOMP 即時訊息、Redis 線�
 - 好友邀請 / 接受 / 解除、封鎖（封鎖後雙方不能再私聊）、搜尋使用者（帳號或顯示名稱）
 - 一對一聊天室（同一對人自動重用同一間）與群組：加成員、改名、移除成員、離開（建立者離開自動移交）
 - 即時訊息（STOMP）、打字中、線上狀態（多分頁 session 計數 + Redis TTL 心跳刷新）、已讀回執
-- 訊息編輯 / 軟刪除、圖片訊息（https 網址）、引用回覆、訊息反應（每人一則、可切換/取代）、`clientMessageId` 冪等防重送
+- 訊息編輯 / 軟刪除、圖片訊息（檔案上傳：真實圖片驗證+重新編碼去 EXIF，存 R2/MinIO 物件儲存；亦可貼 https 網址）、引用回覆、訊息反應（每人一則、可切換/取代）、`clientMessageId` 冪等防重送
 - 歷史訊息 cursor 分頁（`beforeId` 往前翻，不用 offset）
 - 斷線自動重連（指數退避）+ 重連後補抓歷史與待送佇列
 - 限流（登入/註冊/送訊息）、統一錯誤格式、Swagger API 文件、Actuator health
@@ -77,6 +77,7 @@ API 文件：http://localhost:8084/swagger-ui.html
 | PATCH/POST | `/api/rooms/{id}`、`/api/rooms/{id}/leave` | 群組改名（建立者）/ 離開群組 |
 | GET | `/api/rooms/{id}/messages?beforeId=&size=` | 歷史訊息（cursor 分頁） |
 | POST | `/api/rooms/{id}/messages` | 送訊息（REST 版；`type=IMAGE` + `imageUrl` 為圖片訊息） |
+| POST | `/api/rooms/{id}/messages/image` | 上傳圖片檔案（multipart，≤10MB，JPG/PNG/WebP 驗證後存 R2/MinIO） |
 | PATCH/DELETE | `/api/rooms/{id}/messages/{messageId}` | 編輯 / 刪除自己的訊息 |
 | POST | `/api/rooms/{id}/messages/{messageId}/reactions` | 切換訊息反應（送訊息帶 `replyToId` 為引用回覆） |
 | POST | `/api/rooms/{id}/read` | 標記已讀 |
@@ -89,7 +90,7 @@ STOMP（連 `/ws`，CONNECT 帶 `Authorization: Bearer <JWT>`）：
 ## 測試
 
 ```bash
-mvn test              # 後端 30 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
+mvn test              # 後端 31 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
 cd frontend && npm test && npm run build
 ```
 
@@ -105,10 +106,14 @@ cd frontend && npm test && npm run build
 | React / TypeScript / Vite | 前端（@stomp/stompjs） |
 | Docker Compose / GitHub Actions | 一鍵重現與 CI（測試 + 全棧 smoke） |
 
+## 更新紀錄
+
+- 圖片檔案上傳：multipart 上傳、magic bytes+解碼驗證、像素上限、重新編碼去 EXIF/GPS、S3 相容物件儲存（R2/MinIO，compose 內建 MinIO 相容服務）、未設定時本機 `uploads/` 備援、前端相簿選檔。
+
 ## 誠實限制
 
 - 尚未正式部署；本機 Docker Compose 可完整重現。
-- 沒有端到端加密、語音/視訊、推播通知。圖片訊息只支援貼 https 網址：評估過檔案上傳需物件儲存與圖片驗證（比照捷運拍照地圖的 R2 做法），本作品先不做，伺服器不抓取圖片網址、無 SSRF 面，但外連圖片有隱私/失效風險。
+- 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
 - 好友關係不強制：沒加好友也能私聊（封鎖才會擋）；正式產品通常會加好友門檻或陌生訊息匣。
 - 限流是單實例記憶體版；多實例部署應改 Redis 計數。
 - JWT 存 localStorage（XSS 風險已知，正式產品應改 httpOnly cookie + refresh token）。

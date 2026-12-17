@@ -34,10 +34,16 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-please-32bytes}
       CORS_ALLOWED_ORIGINS: http://localhost:5174
       DEMO_SEED_ENABLED: "true"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: chatminio
+      MINIO_SECRET_KEY: chatminio-secret
+      MINIO_BUCKET: chat-images
+      MINIO_PUBLIC_URL: http://localhost:9000/chat-images
     ports: ["127.0.0.1:8084:8084"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8084; printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3; head -1 <&3 | grep -q 200'"]
       interval: 5s
@@ -51,5 +57,22 @@ services:
     depends_on:
       backend: { condition: service_healthy }
 
+  minio:
+    # S3-compatible object storage for chat images (MinIO fork; R2 in production)
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    environment:
+      MINIO_ROOT_USER: chatminio
+      MINIO_ROOT_PASSWORD: chatminio-secret
+    ports: ["127.0.0.1:9000:9000"]
+    volumes:
+      - miniodata:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
+  miniodata:

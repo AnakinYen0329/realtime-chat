@@ -28,16 +28,17 @@ public class ChatService {
     private final BroadcastService broadcast;
     private final RateLimiter rateLimiter;
     private final ReactionRepository reactions;
+    private final ImageStorageService imageStorage;
     public static final Set<String> ALLOWED_REACTIONS = Set.of("👍", "❤️", "😂", "😮", "😢", "🔥");
 
     public ChatService(UserRepository users, RoomRepository rooms, MemberRepository members,
                        MessageRepository messages, BlockRepository blocks,
                        PresenceService presence, BroadcastService broadcast, RateLimiter rateLimiter,
-                       ReactionRepository reactions) {
+                       ReactionRepository reactions, ImageStorageService imageStorage) {
         this.users = users; this.rooms = rooms; this.members = members;
         this.messages = messages; this.blocks = blocks;
         this.presence = presence; this.broadcast = broadcast; this.rateLimiter = rateLimiter;
-        this.reactions = reactions;
+        this.reactions = reactions; this.imageStorage = imageStorage;
     }
 
     // ---- rooms ----
@@ -177,6 +178,17 @@ public class ChatService {
         MessageDto dto = MessageDto.of(saved);
         broadcast.broadcast("/topic/rooms/" + roomId, dto);
         return dto;
+    }
+
+    /** File upload: validate+store first, then send as IMAGE with the stored URL. */
+    @Transactional
+    public MessageDto sendImageUpload(AppUser me, Long roomId,
+                                      org.springframework.web.multipart.MultipartFile file,
+                                      String caption, String clientMessageId, Long replyToId) {
+        requireMemberRoom(me, roomId);
+        String url = imageStorage.store(file);
+        return send(me, roomId, new SendMessageRequest(
+                caption == null ? "" : caption, "IMAGE", url, clientMessageId, replyToId));
     }
 
     @Transactional
@@ -339,7 +351,10 @@ public class ChatService {
         try { uri = URI.create(u); } catch (Exception e) {
             throw ApiException.badRequest("圖片網址格式錯誤");
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null)
+        if (u.startsWith("/uploads/") && !u.contains("..")) return u;
+        boolean localHttp = "http".equalsIgnoreCase(uri.getScheme())
+                && ("localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
+        if ((!"https".equalsIgnoreCase(uri.getScheme()) && !localHttp) || uri.getHost() == null)
             throw ApiException.badRequest("圖片網址必須是 https");
         return u;
     }

@@ -230,15 +230,14 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
     publishTyping(false)
   }
 
-  function sendImage() {
+  async function sendImageFile(file: File) {
     if (activeId == null) return
-    const url = prompt('貼上圖片網址（https）')
-    if (!url?.trim()) return
-    publish({
-      clientMessageId: newClientId(), roomId: activeId,
-      content: draft.trim(), type: 'IMAGE', imageUrl: url.trim(), replyToId: replyTo?.id,
-    })
-    setDraft(''); setReplyTo(null)
+    if (file.size > 10 * 1024 * 1024) { flash('圖片不可超過 10MB'); return }
+    try {
+      const msg = await api.uploadImage(activeId, file, draft.trim(), newClientId(), replyTo?.id)
+      setMessages(prev => mergeMessages(prev, [msg]))
+      setDraft(''); setReplyTo(null); refreshRooms()
+    } catch (err) { flash(err instanceof Error ? err.message : '圖片上傳失敗') }
   }
 
   function publishTyping(typing: boolean) {
@@ -556,7 +555,10 @@ function ChatPage({ me, onLogout }: { me: User; onLogout: () => void }) {
               </div>
             )}
             <form className="composer" onSubmit={e => { e.preventDefault(); send() }}>
-              <button type="button" className="ghost" onClick={sendImage} title="傳送相片">相片</button>
+              <label className="ghost file-label" title="傳送相片">相片
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden
+                       onChange={e => { const f = e.target.files?.[0]; if (f) sendImageFile(f); e.target.value = '' }} />
+              </label>
               <input value={draft} onChange={e => onDraftChange(e.target.value)}
                      placeholder="輸入訊息" maxLength={2000} />
               <button className="primary" disabled={!draft.trim()}>送出</button>

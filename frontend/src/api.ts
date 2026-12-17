@@ -83,6 +83,22 @@ export const api = {
     request<Message>(`/api/rooms/${roomId}/messages/${messageId}/reactions`, {
       method: 'POST', body: JSON.stringify({ emoji }),
     }),
+  uploadImage: async (roomId: number, file: File, caption: string, clientMessageId: string, replyToId?: number) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (caption) form.append('caption', caption)
+    form.append('clientMessageId', clientMessageId)
+    if (replyToId) form.append('replyToId', String(replyToId))
+    const res = await fetch(`/api/rooms/${roomId}/messages/image`, {
+      method: 'POST', body: form,
+      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(body?.message ?? `上傳失敗（${res.status}）`)
+    }
+    return res.json() as Promise<Message>
+  },
   markRead: (roomId: number) =>
     request(`/api/rooms/${roomId}/read`, { method: 'POST', body: '{}' }),
 }
