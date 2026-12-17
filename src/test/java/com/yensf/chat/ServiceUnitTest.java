@@ -10,6 +10,7 @@ import com.yensf.chat.web.ApiException;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import static org.assertj.core.api.Assertions.*;
@@ -92,6 +93,22 @@ class ServiceUnitTest {
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("太頻繁");
         limiter.checkAuth("login:1.2.3.4:bob"); // different key unaffected
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rateLimiterUsesRedisAndDegradesWhenDown() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenReturn(1L, 0L);
+        RateLimiter limiter = new RateLimiter(redis, 10, 60);
+        assertThat(limiter.allow("k", 1)).isTrue();
+        assertThat(limiter.allow("k", 1)).isFalse();
+        // Redis down: falls back to in-memory window instead of failing open/closed hard.
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenThrow(new RuntimeException("redis down"));
+        assertThat(limiter.allow("k2", 1)).isTrue();
+        assertThat(limiter.allow("k2", 1)).isFalse();
     }
 
     @Test

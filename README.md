@@ -34,7 +34,7 @@ flowchart LR
 - **未讀數用 lastReadMessageId 計算**，不逐則訊息寫已讀紀錄。
 - **權限**：非聊天室成員讀寫訊息一律 403，STOMP `SUBSCRIBE` 房間主題也驗成員身分，不能偷聽別人的房間；一對一聊天室以 `directKey` 唯一鍵防重複建房。
 - **冪等送訊息**：前端每則訊息帶 `clientMessageId`，斷線重送回同一則，不會重複。
-- **限流**：登入/註冊依 IP、送訊息依使用者做滑動視窗限流（單實例記憶體版，多實例應移至 Redis）。
+- **限流**：登入/註冊依 IP、送訊息依使用者做滑動視窗限流（Redis sorted set + Lua 原子檢查，多實例共享；Redis 掛掉降級本機記憶體）。
 
 ## 快速開始（Docker）
 
@@ -92,7 +92,7 @@ STOMP（連 `/ws`，access cookie 隨握手送達；或 CONNECT 帶 `Authorizati
 ## 測試
 
 ```bash
-mvn test              # 後端 37 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
+mvn test              # 後端 38 個：auth、聊天室、好友/封鎖、群組管理、編輯/刪除、圖片、引用回覆、反應、冪等、限流、權限、JWT、Redis 降級
 cd frontend && npm test && npm run build
 ```
 
@@ -104,11 +104,13 @@ cd frontend && npm test && npm run build
 | Spring WebSocket + STOMP | 即時訊息、打字中、已讀事件 |
 | Spring Security + JWT（jjwt）+ httpOnly cookie | REST 與 WebSocket CONNECT 驗證、refresh rotation |
 | Spring Data JPA / PostgreSQL + Flyway | 使用者、聊天室、訊息持久化；schema migration（validate） |
-| Redis（Spring Data Redis） | 線上狀態、Pub/Sub 跨實例廣播 |
+| Redis（Spring Data Redis） | 線上狀態、Pub/Sub 跨實例廣播、限流計數 |
 | React / TypeScript / Vite | 前端（@stomp/stompjs） |
 | Docker Compose / GitHub Actions | 一鍵重現與 CI（測試 + 全棧 smoke） |
 
 ## 更新紀錄
+
+- Redis 限流：滑動視窗改 Redis sorted set + Lua（原子 prune/check/add，多實例共享同一上限），Redis 不可用降級本機記憶體；新增 Redis 路徑與降級測試。
 
 - httpOnly cookie + refresh：access JWT 改短效（15 分鐘）httpOnly cookie，refresh token rotation（hash 存 DB、V3 migration）、重用偵測撤銷 family、登出撤銷；前端移除 localStorage token、401 自動 refresh 重試、WS 靠握手 cookie（重連前 refresh）；CORS credentials。
 
@@ -121,7 +123,7 @@ cd frontend && npm test && npm run build
 
 - 尚未正式部署；本機 Docker Compose 可完整重現。
 - 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
-- 限流是單實例記憶體版；多實例部署應改 Redis 計數。
+- 限流已移 Redis（多實例共享）；Redis 掛掉時降級為單實例記憶體版，該期間多實例合計上限會放寬。
 - 認證已改 httpOnly cookie + refresh rotation；cookie `Secure` 預設關（本機 http），正式 HTTPS 部署須設 `COOKIE_SECURE=true`。CSRF 靠 SameSite=Lax，未加 CSRF token；access token 在到期前無法即時撤銷（15 分鐘窗），登出撤銷的是 refresh。
 - 資料庫 schema 已上 Flyway（V1+V2）；既有 DB baseline 前提是欄位與 V1 相符，V2 只補已知新欄位，極舊/手改過的 schema 仍可能在 validate 時失敗、需人工對齊。
 - Redis Pub/Sub 廣播已設計為多實例可用，但未做多實例壓測；效能數字不宣稱未測的。
