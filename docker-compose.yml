@@ -23,9 +23,13 @@ services:
       timeout: 3s
       retries: 10
 
-  backend:
+  # Single-service image (nginx + Spring Boot), same as production on Render.
+  # nginx listens on PORT=8080 inside the container, published as 5174;
+  # the backend stays on 8084 for API/Swagger access.
+  app:
     build: .
     environment:
+      PORT: "8080"
       DATABASE_URL: jdbc:postgresql://postgres:5432/chat
       DATABASE_USERNAME: chat
       DATABASE_PASSWORD: chat
@@ -39,7 +43,7 @@ services:
       MINIO_SECRET_KEY: chatminio-secret
       MINIO_BUCKET: chat-images
       MINIO_PUBLIC_URL: http://localhost:9000/chat-images
-    ports: ["127.0.0.1:8084:8084"]
+    ports: ["127.0.0.1:5174:8080", "127.0.0.1:8084:8084"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -51,11 +55,6 @@ services:
       retries: 24
       start_period: 15s
 
-  frontend:
-    build: ./frontend
-    ports: ["127.0.0.1:5174:80"]
-    depends_on:
-      backend: { condition: service_healthy }
 
   minio:
     # S3-compatible object storage for chat images (MinIO fork; R2 in production)

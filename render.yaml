@@ -1,0 +1,49 @@
+# Render Blueprint: one free Docker web service (nginx + Spring Boot,
+# same origin). Secrets are entered in the Render dashboard (sync: false),
+# never committed. Free plan only; do not upgrade or add paid add-ons.
+services:
+  - type: web
+    name: realtime-chat-yensf
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /actuator/health
+    envVars:
+      # Neon PostgreSQL (JDBC URL: jdbc:postgresql://<host>/<db>?sslmode=require)
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      # Upstash Redis (password + TLS required)
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        sync: false
+      - key: REDIS_PASSWORD
+        sync: false
+      - key: REDIS_SSL
+        value: "true"
+      # App
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      # Must match the service URL exactly (WebSocket origin check).
+      # If Render assigns a different subdomain, update this to match.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://realtime-chat-yensf.onrender.com
+      - key: DEMO_SEED_ENABLED
+        value: "false"
+      # Cloudflare R2 image storage (bucket chat-images, public r2.dev read)
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: MINIO_BUCKET
+        value: chat-images
+      - key: MINIO_PUBLIC_URL
+        sync: false

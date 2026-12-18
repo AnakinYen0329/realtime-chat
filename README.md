@@ -110,6 +110,8 @@ cd frontend && npm test && npm run build
 
 ## 更新紀錄
 
+- 正式部署準備（單一服務映像）：根目錄 `Dockerfile` 改為多階段單一容器（React 建置 + Spring Boot + nginx，nginx 監聽 `$PORT` 反代 `/api`、`/ws`、`/uploads` 到後端 8084，同源讓 SameSite=Lax cookie 直接可用、免 CORS）；`docker-compose.yml` 同步改為單一 `app` 服務（5174 前端、8084 API），CI 全棧 smoke 驗證的就是部署映像。Redis 補 `REDIS_PASSWORD` / `REDIS_SSL` 環境變數（Upstash 需密碼+TLS，本機預設不變）。新增 `render.yaml`（Render 免費方案 Blueprint，密鑰在後台填、不進 repo）。
+
 - Redis 限流：滑動視窗改 Redis sorted set + Lua（原子 prune/check/add，多實例共享同一上限），Redis 不可用降級本機記憶體；新增 Redis 路徑與降級測試。
 
 - httpOnly cookie + refresh：access JWT 改短效（15 分鐘）httpOnly cookie，refresh token rotation（hash 存 DB、V3 migration）、重用偵測撤銷 family、登出撤銷；前端移除 localStorage token、401 自動 refresh 重試、WS 靠握手 cookie（重連前 refresh）；CORS credentials。
@@ -121,7 +123,7 @@ cd frontend && npm test && npm run build
 
 ## 誠實限制
 
-- 尚未正式部署；本機 Docker Compose 可完整重現。
+- 尚未正式上線；單一服務部署映像與 `render.yaml` 已備好（Render 免費方案 + Neon + Upstash + R2），本機 Docker Compose 可完整重現。Render 免費方案閒置會休眠、喚醒約 1 分鐘。
 - 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
 - 限流已移 Redis（多實例共享）；Redis 掛掉時降級為單實例記憶體版，該期間多實例合計上限會放寬。
 - 認證已改 httpOnly cookie + refresh rotation；cookie `Secure` 預設關（本機 http），正式 HTTPS 部署須設 `COOKIE_SECURE=true`。CSRF 靠 SameSite=Lax，未加 CSRF token；access token 在到期前無法即時撤銷（15 分鐘窗），登出撤銷的是 refresh。

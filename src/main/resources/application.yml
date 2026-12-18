@@ -26,6 +26,11 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Managed Redis (Upstash) needs a password and TLS; local compose
+      # Redis needs neither, so both default to off/empty.
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
       timeout: 2s
 app:
   jwt:
