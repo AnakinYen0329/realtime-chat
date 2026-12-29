@@ -2,6 +2,8 @@
 
 Java 21 / Spring Boot 即時聊天：WebSocket + STOMP 即時訊息、Redis 線上狀態與跨實例廣播、PostgreSQL 訊息持久化。React / TypeScript 前端，Docker Compose 一鍵重現。
 
+正式站：https://realtime-chat-yensf.onrender.com/（示範帳號 `demo / demo1234`；免費方案閒置會休眠，首次開啟約需 50 秒喚醒）
+
 ## 功能
 
 - 註冊 / 登入（密碼 BCrypt；登入可用帳號或 Email）：短效 access JWT（15 分鐘）+ refresh token 都放 httpOnly cookie（SameSite=Lax），refresh rotation + 重用偵測（舊 token 被重用即撤銷整個 family）、DB 只存 SHA-256 hash、登出撤銷；Bearer header 保留給 API client 相容，前端不存 token
@@ -110,6 +112,7 @@ cd frontend && npm test && npm run build
 
 ## 更新紀錄
 
+- 正式部署上線（2026-12-18）：單一 Render 免費服務（nginx + 後端同源）+ Neon PostgreSQL + Upstash Redis + Cloudflare R2（bucket `chat-images`，public 讀取、$1 用量警示），四平台皆免費方案。正式站註冊、WebSocket 聊天、圖片上傳至 R2 皆已實測。
 - 正式部署準備（單一服務映像）：根目錄 `Dockerfile` 改為多階段單一容器（React 建置 + Spring Boot + nginx，nginx 監聽 `$PORT` 反代 `/api`、`/ws`、`/uploads` 到後端 8084，同源讓 SameSite=Lax cookie 直接可用、免 CORS）；`docker-compose.yml` 同步改為單一 `app` 服務（5174 前端、8084 API），CI 全棧 smoke 驗證的就是部署映像。Redis 補 `REDIS_PASSWORD` / `REDIS_SSL` 環境變數（Upstash 需密碼+TLS，本機預設不變）。新增 `render.yaml`（Render 免費方案 Blueprint，密鑰在後台填、不進 repo）。
 
 - Redis 限流：滑動視窗改 Redis sorted set + Lua（原子 prune/check/add，多實例共享同一上限），Redis 不可用降級本機記憶體；新增 Redis 路徑與降級測試。
@@ -123,7 +126,7 @@ cd frontend && npm test && npm run build
 
 ## 誠實限制
 
-- 尚未正式上線；單一服務部署映像與 `render.yaml` 已備好（Render 免費方案 + Neon + Upstash + R2），本機 Docker Compose 可完整重現。Render 免費方案閒置會休眠、喚醒約 1 分鐘。
+- 已正式上線（Render 免費方案 + Neon + Upstash + R2），本機 Docker Compose 亦可完整重現。Render 免費方案閒置會休眠、首次開啟約需 50 秒喚醒。
 - 沒有端到端加密、語音/視訊、推播通知。貼 https 圖片網址時伺服器不抓取（無 SSRF 面），但外連圖片有隱私/失效風險；檔案上傳則驗證後存物件儲存。
 - 限流已移 Redis（多實例共享）；Redis 掛掉時降級為單實例記憶體版，該期間多實例合計上限會放寬。
 - 認證已改 httpOnly cookie + refresh rotation；cookie `Secure` 預設關（本機 http），正式 HTTPS 部署須設 `COOKIE_SECURE=true`。CSRF 靠 SameSite=Lax，未加 CSRF token；access token 在到期前無法即時撤銷（15 分鐘窗），登出撤銷的是 refresh。
