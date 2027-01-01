@@ -18,6 +18,8 @@ Java 21 / Spring Boot 即時聊天：WebSocket + STOMP 即時訊息、Redis 線�
 
 ## 架構
 
+![系統架構（WebSocket）](docs/architecture.png)
+
 ```mermaid
 flowchart LR
   FE[React 前端] -->|REST /api| BE[Spring Boot 後端]
